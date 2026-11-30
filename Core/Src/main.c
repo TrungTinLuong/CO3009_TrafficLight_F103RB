@@ -23,6 +23,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include "scheduler.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -63,6 +65,38 @@ static void MX_TIM2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+static uint32_t tl2_task_id = NO_TASK_ID;
+static uint8_t tl2_on = 0;
+
+void toggle_PA5(void) {
+    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+}
+
+void toggle_PC9_and_TL2(void) {
+    HAL_GPIO_TogglePin(LED_PC9_GPIO_Port, LED_PC9_Pin);
+    tl2_on = !tl2_on;
+    // TL2: (0,1) = Vang, (0,0) = Tat
+    HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, tl2_on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+void one_shot_test(void) {
+    // Chay 1 lan luc 3 giay: bat den Xanh cua TL1 -> (1,0)
+    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_RESET);
+}
+
+void dummy_task(void) {
+    // Neu bi xoa dung cach thi ham nay khong bao gio duoc goi (khong bat do TL1)
+    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_SET);
+}
+
+void stop_tl2_one_shot(void) {
+    // Chay 1 lan luc 7 giay: xoa task TL2/PC9
+    SCH_Delete_Task(tl2_task_id);
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -98,12 +132,31 @@ int main(void)
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
 
+  // Tat het den luc khoi dong: (0,0)
+  HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, GPIO_PIN_RESET);
+
+  SCH_Init();
+  SCH_Add_Task(toggle_PA5, 0, 50);                       // Chen dau (0): nhay D13 moi 0.5s
+  SCH_Add_Task(one_shot_test, 300, 0);                   // Chen cuoi (300): bat Xanh TL1 luc 3s
+  tl2_task_id = SCH_Add_Task(toggle_PC9_and_TL2, 100, 100); // Chen giua (100): nhay Vang TL2 moi 1s
+  uint32_t dummy_id = SCH_Add_Task(dummy_task, 150, 0);  // Chen giua (150) roi xoa thu
+  SCH_Add_Task(stop_tl2_one_shot, 700, 0);               // Chen cuoi (700): xoa TL2 luc 7s
+  SCH_Delete_Task(dummy_id);                             // Kiem tra xoa task giu dung thoi diem
+
+  HAL_TIM_Base_Start_IT(&htim2);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
   while (1)
   {
+      SCH_Dispatch_Tasks();
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -203,7 +256,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 6399;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 65535;
+  htim2.Init.Period = 99;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -332,6 +385,12 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
+    if (htim->Instance == TIM2) {
+        SCH_Update();
+    }
+}
 
 /* USER CODE END 4 */
 
