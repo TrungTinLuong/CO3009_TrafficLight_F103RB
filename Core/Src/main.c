@@ -23,7 +23,13 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include <stdio.h>
 #include "scheduler.h"
+#include "software_timer.h"
+#include "button.h"
+#include "traffic_light.h"
+#include "dht20.h"
+#include "lcd.h"
 
 /* USER CODE END Includes */
 
@@ -65,36 +71,27 @@ static void MX_TIM2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-static uint32_t tl2_task_id = NO_TASK_ID;
-static uint8_t tl2_on = 0;
+void demo_5b_lcd_task(void) {
+    char line0[17];
+    char line1[17];
 
-void toggle_PA5(void) {
-    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
-}
+    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5); // Nhay D13 moi 0.5s bao he thong dang chay
 
-void toggle_PC9_and_TL2(void) {
-    HAL_GPIO_TogglePin(LED_PC9_GPIO_Port, LED_PC9_Pin);
-    tl2_on = !tl2_on;
-    // TL2: (0,1) = Vang, (0,0) = Tat
-    HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, tl2_on ? GPIO_PIN_SET : GPIO_PIN_RESET);
-}
+    if (dht20_is_valid()) {
+        int16_t t = dht20_get_temp_x10();
+        uint16_t h = dht20_get_hum_x10();
+        int16_t t_abs = (t < 0) ? -t : t;
+        snprintf(line0, sizeof(line0), "Temp: %s%d.%d C",
+                 (t < 0) ? "-" : "", (int)(t_abs / 10), (int)(t_abs % 10));
+        snprintf(line1, sizeof(line1), "Humi: %d.%d %%",
+                 (int)(h / 10), (int)(h % 10));
+    } else {
+        snprintf(line0, sizeof(line0), "Temp: --.- C");
+        snprintf(line1, sizeof(line1), "Humi: --.- %%");
+    }
 
-void one_shot_test(void) {
-    // Chay 1 lan luc 3 giay: bat den Xanh cua TL1 -> (1,0)
-    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_RESET);
-}
-
-void dummy_task(void) {
-    // Neu bi xoa dung cach thi ham nay khong bao gio duoc goi (khong bat do TL1)
-    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_SET);
-}
-
-void stop_tl2_one_shot(void) {
-    // Chay 1 lan luc 7 giay: xoa task TL2/PC9
-    SCH_Delete_Task(tl2_task_id);
+    lcd_print_line(0, line0);
+    lcd_print_line(1, line1);
 }
 
 /* USER CODE END 0 */
@@ -132,19 +129,17 @@ int main(void)
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
 
-  // Tat het den luc khoi dong: (0,0)
-  HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, GPIO_PIN_RESET);
-
   SCH_Init();
-  SCH_Add_Task(toggle_PA5, 0, 50);                       // Chen dau (0): nhay D13 moi 0.5s
-  SCH_Add_Task(one_shot_test, 300, 0);                   // Chen cuoi (300): bat Xanh TL1 luc 3s
-  tl2_task_id = SCH_Add_Task(toggle_PC9_and_TL2, 100, 100); // Chen giua (100): nhay Vang TL2 moi 1s
-  uint32_t dummy_id = SCH_Add_Task(dummy_task, 150, 0);  // Chen giua (150) roi xoa thu
-  SCH_Add_Task(stop_tl2_one_shot, 700, 0);               // Chen cuoi (700): xoa TL2 luc 7s
-  SCH_Delete_Task(dummy_id);                             // Kiem tra xoa task giu dung thoi diem
+  timer_init();
+  button_init();
+  traffic_init();
+  lcd_init();
+  dht20_init();
+
+  SCH_Add_Task(timer_run, 0, 1);          // 10ms
+  SCH_Add_Task(button_reading, 0, 1);     // 10ms
+  SCH_Add_Task(dht20_read_task, 0, 10);   // 100ms (do moi 2s, khong block)
+  SCH_Add_Task(demo_5b_lcd_task, 20, 50); // 500ms cap nhat LCD
 
   HAL_TIM_Base_Start_IT(&htim2);
 
