@@ -23,13 +23,16 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-#include <stdio.h>
 #include "scheduler.h"
 #include "software_timer.h"
 #include "button.h"
 #include "traffic_light.h"
 #include "dht20.h"
 #include "lcd.h"
+#include "global.h"
+#include "fsm_automatic.h"
+#include "fsm_manual.h"
+#include "fsm_tuning.h"
 
 /* USER CODE END Includes */
 
@@ -71,27 +74,14 @@ static void MX_TIM2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-void demo_5b_lcd_task(void) {
-    char line0[17];
-    char line1[17];
+void heartbeat_task(void) {
+    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+}
 
-    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5); // Nhay D13 moi 0.5s bao he thong dang chay
-
-    if (dht20_is_valid()) {
-        int16_t t = dht20_get_temp_x10();
-        uint16_t h = dht20_get_hum_x10();
-        int16_t t_abs = (t < 0) ? -t : t;
-        snprintf(line0, sizeof(line0), "Temp: %s%d.%d C",
-                 (t < 0) ? "-" : "", (int)(t_abs / 10), (int)(t_abs % 10));
-        snprintf(line1, sizeof(line1), "Humi: %d.%d %%",
-                 (int)(h / 10), (int)(h % 10));
-    } else {
-        snprintf(line0, sizeof(line0), "Temp: --.- C");
-        snprintf(line1, sizeof(line1), "Humi: --.- %%");
+void splash_done_task(void) {
+    if (status == SYS_SPLASH) {
+        status = AUTO_INIT;
     }
-
-    lcd_print_line(0, line0);
-    lcd_print_line(1, line1);
 }
 
 /* USER CODE END 0 */
@@ -135,11 +125,17 @@ int main(void)
   traffic_init();
   lcd_init();
   dht20_init();
+  global_init();
 
-  SCH_Add_Task(timer_run, 0, 1);          // 10ms
-  SCH_Add_Task(button_reading, 0, 1);     // 10ms
-  SCH_Add_Task(dht20_read_task, 0, 10);   // 100ms (do moi 2s, khong block)
-  SCH_Add_Task(demo_5b_lcd_task, 20, 50); // 500ms cap nhat LCD
+  SCH_Add_Task(timer_run, 0, 1);           // 10ms: cap nhat software timer
+  SCH_Add_Task(button_reading, 0, 1);      // 10ms: doc va chong doi 4 nut nhan
+  SCH_Add_Task(fsm_automatic_run, 0, 2);   // 20ms: may trang thai tu dong
+  SCH_Add_Task(fsm_manual_run, 0, 2);      // 20ms: may trang thai bang tay
+  SCH_Add_Task(fsm_tuning_run, 0, 2);      // 20ms: may trang thai chinh thoi gian
+  SCH_Add_Task(dht20_read_task, 0, 10);    // 100ms: doc DHT20 moi 2s (khong block)
+  SCH_Add_Task(lcd_update_task, 0, 10);    // 100ms: cap nhat LCD khi noi dung doi
+  SCH_Add_Task(heartbeat_task, 0, 50);     // 500ms: nhay D13 bao he thong song
+  SCH_Add_Task(splash_done_task, 150, 0);  // One-shot sau 1.5s: vao che do Tu dong
 
   HAL_TIM_Base_Start_IT(&htim2);
 
